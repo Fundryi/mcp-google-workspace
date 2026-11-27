@@ -176,12 +176,12 @@ the next upstream PR. Before pushing, run both at the pinned version:
 A hand-resolved merge conflict is the usual way this breaks: deleting the
 `<<<<<<<` markers also eats the blank lines the formatter wants.
 
-On Windows, 7 upstream tests always fail: POSIX file modes and HOME paths in
+On Windows, 5 upstream tests always fail on POSIX file modes and HOME paths:
 `test_credential_security.py`, `test_attachment_storage.py`,
-`test_startup_ui.py` and `test_oauth_config_client_secret_file.py`, and both
-cases of `test_stdio_tool_listing.py`, whose child process gets no home
-directory. Both `huge.csv` cases of `test_modify_values_from_file.py` error
-there too. They pass on Linux. Everything else must be green.
+`test_startup_ui.py` and `test_oauth_config_client_secret_file.py`. Both
+`huge.csv` cases of `test_modify_values_from_file.py` error there too: a
+Windows environment variable holds at most 32,767 characters. Everything else
+must be green.
 
 Match upstream's conventions in files we add. New tools go in
 `*_extended_tools.py` modules with one import line at the bottom of the

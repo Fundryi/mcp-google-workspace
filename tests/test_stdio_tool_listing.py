@@ -11,7 +11,11 @@ import pytest
 @pytest.mark.asyncio
 @pytest.mark.parametrize("read_only", [False, True], ids=["gmail", "all-read-only"])
 async def test_stdio_tool_listing_and_clean_exit(tmp_path, read_only):
-    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
+    env = {
+        key: os.environ[key]
+        for key in ("PATH", "SYSTEMROOT", "USERPROFILE")
+        if key in os.environ
+    }
     env.update(
         PYTHON_DOTENV_DISABLED="1",
         WORKSPACE_MCP_NO_BROWSER="1",
