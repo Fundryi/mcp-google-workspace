@@ -7,7 +7,7 @@ MCP tools for Gmail message search, sending, drafting, labels, and filters. All 
 - Send & Draft: send_gmail_message, draft_gmail_message
 - Label Management: list_gmail_labels, manage_gmail_label, modify_gmail_message_labels, batch_modify_gmail_message_labels
 - Filter Management: list_gmail_filters, manage_gmail_filter
-- Extended Tools (this fork): accounts, trash, threads, drafts, lookups, push notifications, settings (vacation/IMAP/POP/language/forwarding/send-as)
+- This fork: Accounts, Trash & Threads, Drafts, Lookups, Push Notifications, Settings (vacation/IMAP/POP/language/forwarding/send-as), Delegated-Only Writes
 - Tips
 
 ---
@@ -23,6 +23,7 @@ Search messages by query. Returns message IDs, thread IDs, and Gmail web links.
 | user_google_email | string | yes | | |
 | page_size | integer | no | 10 | Max results per page |
 | page_token | any | no | | Pagination token |
+| include_headers | boolean | no | false | Also return Subject, From, Date and label IDs per result; costs one metadata read per result |
 
 ### get_gmail_message_content
 Get full content of a single message (subject, sender, recipients, date, Message-ID, body).
@@ -31,15 +32,34 @@ Get full content of a single message (subject, sender, recipients, date, Message
 |-----------|------|----------|---------|-------|
 | message_id | string | yes | | |
 | user_google_email | string | yes | | |
+| format | string | no | "full" | "full" (with body and attachments) or "metadata" (headers only) |
+| body_format | string | no | "text" | "text" (plaintext, HTML converted as fallback), "html" (raw HTML body) or "raw" (decoded MIME); requires format="full" |
+| full | boolean | no | false | Return the complete untruncated message as a file path (stdio) or download URL (HTTP) instead of the inline body, which is truncated at 20,000 chars. body_format picks the export type ("raw" gives a byte-exact .eml). Stateless mode without GCS staging returns it inline. Requires format="full" |
+| include_headers | boolean | no | true | false omits the Subject/From/To/Date summary (attached messages' too) and, with full=true, names the export after the message ID. Requires format="full"; body_format="raw" only when exported to a file |
+| include_links | boolean | no | false | Append a LINKS section listing the http(s) URLs from the HTML body that the text output omits; only applies to body_format="text" |
+| page_offset | integer | no | null | Start at 0 to return JSON body pages; follow next_offset until complete=true. Character offsets, not bytes. Requires format="full", full=false, body_format="text" or "html" |
+| page_size | integer | no | 20000 | Body characters per page, 1 to 20,000; requires page_offset |
+| expected_sha256 | string | no | null | Previous body_sha256; rejects a changed representation. Requires page_offset |
+
+Keep body_format and include_links unchanged while paging. The JSON includes body,
+page_offset, next_offset, total_chars, complete, and body_sha256, plus a headers object
+when include_headers=true. Attachments and attached messages are excluded; use the
+attachment tools or full=true for exports. Every page checks current Gmail access, then
+reuses a process-local body cache (five minutes, at most 128 entries and 64 MiB) keyed by
+account, message, body_format, and include_links. A cache miss re-fetches the message, and
+expected_sha256 detects a changed representation. Raw and rendered messages are capped at
+64 MiB, or WORKSPACE_MCP_MAX_FILE_BYTES when smaller.
 
 ### get_gmail_messages_content_batch
-Get content of multiple messages in one request. Max 25 per batch.
+Get content of multiple messages in one request. Auto-batches in chunks of 25.
 
 | Parameter | Type | Required | Default | Notes |
 |-----------|------|----------|---------|-------|
-| message_ids | array of strings | yes | | Max 25 |
+| message_ids | array of strings | yes | | |
 | user_google_email | string | yes | | |
 | format | string | no | "full" | "full" (with body) or "metadata" (headers only) |
+| body_format | string | no | "text" | "text" (plaintext, HTML converted as fallback), "html" (raw HTML body) or "raw" (decoded MIME); requires format="full" |
+| include_links | boolean | no | false | Append a LINKS section listing the http(s) URLs from the HTML body that the text output omits; only applies to body_format="text" |
 
 ### get_gmail_thread_content
 Get all messages in a conversation thread.
@@ -48,6 +68,9 @@ Get all messages in a conversation thread.
 |-----------|------|----------|---------|-------|
 | thread_id | string | yes | | |
 | user_google_email | string | yes | | |
+| body_format | string | no | "text" | "text" (plaintext, HTML converted as fallback), "html" (raw HTML body) or "raw" (decoded MIME) |
+| include_analysis | boolean | no | false | Return a dict with the thread content plus ownership analysis (last sender, ball-in-court verdict, per-sender counts, participants) instead of a string |
+| include_links | boolean | no | false | Append a LINKS section listing the http(s) URLs from the HTML body that the text output omits; only applies to body_format="text" |
 
 ### get_gmail_threads_content_batch
 Get content of multiple threads in one request. Auto-batches in chunks of 25.
@@ -56,15 +79,19 @@ Get content of multiple threads in one request. Auto-batches in chunks of 25.
 |-----------|------|----------|---------|-------|
 | thread_ids | array of strings | yes | | |
 | user_google_email | string | yes | | |
+| body_format | string | no | "text" | "text" (plaintext, HTML converted as fallback), "html" (raw HTML body) or "raw" (decoded MIME) |
+| include_links | boolean | no | false | Append a LINKS section listing the http(s) URLs from the HTML body that the text output omits; only applies to body_format="text" |
 
 ### get_gmail_attachment_content
-Download an attachment to local disk (stdio mode) or get a temporary URL (HTTP mode, 1-hour expiry).
+Download an attachment to local disk (stdio mode) or get a temporary URL (HTTP mode). Local files are deleted after 24 hours; a GCS signed URL expires after 1 hour.
 
 | Parameter | Type | Required | Default | Notes |
 |-----------|------|----------|---------|-------|
 | message_id | string | yes | | |
 | attachment_id | string | yes | | |
 | user_google_email | string | yes | | |
+| attachment_index | integer | no | | Zero-based position from the message-content listing; lets the server re-resolve Gmail's refreshed attachment IDs before downloading |
+| return_base64 | boolean | no | false | Also include the attachment as standard base64 in the response, for clients that cannot reach the file path or URL |
 
 ---
 
@@ -73,14 +100,17 @@ Download an attachment to local disk (stdio mode) or get a temporary URL (HTTP m
 Send, draft, and forward convert bare newlines in caller-supplied HTML to line breaks before adding signatures or quoted originals. Structured HTML and raw-text blocks retain their formatting; signature and quoted markup are preserved.
 
 ### send_gmail_message
-Send an email. Supports new messages, replies, HTML, attachments, CC/BCC, and Send As aliases.
+Send an email. Supports new messages, replies, forwards, HTML, attachments, CC/BCC, and Send As aliases. Sends immediately; Gmail's API cannot schedule a send. The send is never retried: after an error that says the message may already be delivered, check the Sent folder before sending again.
 
 | Parameter | Type | Required | Default | Notes |
 |-----------|------|----------|---------|-------|
-| to | string | yes | | Recipient address |
-| subject | string | yes | | |
-| body | string | yes | | Plain text or HTML content |
+| to | string | conditional | | Recipient address. Required unless reply_all derives it; always required when forwarding |
+| subject | string | conditional | | Required for a new message. Optional when replying with thread_id (inherited, "Re:" added if absent) or forwarding (defaults to "Fwd: <original subject>") |
+| body | string | conditional | | Plain text or HTML content. Required unless forwarding, where it is an optional note prepended above the original |
 | body_format | string | no | "plain" | "plain" or "html" |
+| direction | string | no | "auto" | Base text direction: "auto" (from the first strong character), "ltr" or "rtl". On a forward it orients the note |
+| forward_message_id | string | no | | Gmail message ID to forward instead of composing; reply and signature options do not apply |
+| include_forwarded_attachments | boolean | no | true | Carry over the original's attachments; ignored unless forward_message_id is set |
 | user_google_email | string | yes | | |
 | cc | string | no | | |
 | bcc | string | no | | |
@@ -89,22 +119,29 @@ Send an email. Supports new messages, replies, HTML, attachments, CC/BCC, and Se
 | thread_id | string | no | | Thread ID for replies; defaults to its latest non-draft, non-trash message with an RFC `Message-ID` |
 | in_reply_to | string | no | | RFC Message-ID of a specific reply target; omit to reply to the latest eligible message |
 | references | string | no | | Optional Message-ID ancestry chain; normally derived from thread_id |
+| reply_all | boolean | no | false | Derive recipients from the thread: To = sender being replied to, Cc = other participants (minus you and from_email). Requires thread_id; explicit to/cc win |
+| quote_original | boolean | no | false | Include the message being replied to as a quoted original (requires thread_id) |
+| include_signature | boolean | no | true | Append Gmail signature if available |
 | attachments | array | no | | See attachment format below |
+| priority | string | no | normal | `high` or `low` adds Importance / X-Priority / Priority headers that Outlook, Apple Mail and Thunderbird display; Gmail does not show them |
 
 **Attachment format** (each item is an object):
 - **File path**: `{"path": "path/to/file.pdf"}` -- optionally add `"filename"` and `"mime_type"`. Use forward slashes on all platforms
 - **Base64 content**: `{"content": "base64data", "filename": "doc.pdf"}` -- optionally add `"mime_type"` (must be standard base64, not urlsafe)
 
 ### draft_gmail_message
-Create a draft. Same capabilities as send but with additional signature/quoting options. Pass `forward_message_id` to save a forward for review instead of sending it.
+Create a draft. Same capabilities as send (including forwards and reply_all), plus signature and quoting options. Pass `forward_message_id` to save a forward for review instead of sending it.
 
 | Parameter | Type | Required | Default | Notes |
 |-----------|------|----------|---------|-------|
-| subject | string | unless forwarding | | Forwarding defaults to "Fwd: <original subject>" |
-| body | string | unless forwarding | | When forwarding, an optional note above the quoted original |
+| subject | string | conditional | | Required for a new draft. Optional when replying with thread_id (inherited) or forwarding (defaults to "Fwd: <original subject>") |
+| body | string | conditional | | Required unless forwarding, where it is an optional note prepended above the original |
 | body_format | string | no | "plain" | "plain" or "html" |
+| direction | string | no | "auto" | Base text direction: "auto" (from the first strong character), "ltr" or "rtl". On a forward it orients the note |
+| forward_message_id | string | no | | Gmail message ID to save a forward of as a draft; reply and signature options do not apply |
+| include_forwarded_attachments | boolean | no | true | Carry over the original's attachments; ignored unless forward_message_id is set |
 | user_google_email | string | yes | | |
-| to | string | no | | Can be empty for drafts |
+| to | string | no | | Can be empty for drafts, including forwards; a reply draft fills it from the thread |
 | cc | string | no | | |
 | bcc | string | no | | |
 | from_name | string | no | | Display name |
@@ -114,9 +151,9 @@ Create a draft. Same capabilities as send but with additional signature/quoting 
 | references | string | no | | Optional Message-ID ancestry chain; normally derived from thread_id |
 | attachments | array | no | | Same format as send |
 | include_signature | boolean | no | true | Append Gmail signature if available |
+| reply_all | boolean | no | false | Derive recipients from the thread: To = sender being replied to, Cc = other participants (minus you and from_email). Requires thread_id; explicit to/cc win |
 | quote_original | boolean | no | false | Include original message as quoted reply (requires thread_id) |
-| forward_message_id | string | no | | Gmail message ID to forward as a draft |
-| include_forwarded_attachments | boolean | no | true | Carry over the original attachments; ignored unless forwarding |
+| priority | string | no | normal | `high` or `low` adds Importance / X-Priority / Priority headers that Outlook, Apple Mail and Thunderbird display; Gmail does not show them |
 
 Operational Gmail settings errors such as rate limits abort draft creation instead of silently falling back to a potentially unintended sender.
 
@@ -131,6 +168,9 @@ List all labels with IDs, names, and types.
 |-----------|------|----------|---------|-------|
 | user_google_email | string | yes | | |
 | detailed | boolean | no | false | Also return colors and message counts. Costs one API call per label; the plain list call does not carry those fields |
+| prefix | string | no | | Only labels whose name starts with this exact, case-sensitive string (filtered after fetching the full list) |
+| include_system | boolean | no | true | Set false to return user labels only |
+| compact | boolean | no | false | Return minimal JSON `{"count", "labels": [{"id", "name"}]}` sorted by name instead of formatted text |
 
 ### manage_gmail_label
 Create, update, or delete a label. An update writes only the fields you pass; everything else keeps its value, colors included.
@@ -164,14 +204,16 @@ Add or remove labels on a single message.
 | remove_label_ids | array of strings | no | | Label IDs to remove |
 
 ### batch_modify_gmail_message_labels
-Add or remove labels on multiple messages at once.
+Add or remove labels on multiple messages, or on every message of whole threads, at once.
 
 | Parameter | Type | Required | Default | Notes |
 |-----------|------|----------|---------|-------|
 | user_google_email | string | yes | | |
-| message_ids | array of strings | yes | | |
+| message_ids | array of strings | one of | | Message IDs |
+| thread_ids | array of strings | one of | | Thread IDs; changes every message in each thread |
 | add_label_ids | array of strings | no | | Label IDs to add |
 | remove_label_ids | array of strings | no | | Label IDs to remove |
+| verify | boolean | no | true | Read messages back and report which ids actually changed (Gmail silently ignores unknown ids). Set false for very large sweeps. Not needed for thread_ids |
 
 **Common label operations:**
 - Archive: remove `"INBOX"`
@@ -192,17 +234,17 @@ List all filters with their criteria and actions.
 | user_google_email | string | yes | | |
 
 ### manage_gmail_filter
-Create, update, delete, or apply a filter. Gmail has no filter update, so `update` creates the new filter first and deletes the old one after; the filter ID changes, and an omitted `criteria` or `filter_action` keeps the old filter's. Create and update echo the filter Gmail stored, and name anything Gmail added on its own. `apply` runs a filter's label actions on existing mail right away (set `dry_run` true to preview); for a preview-first replay that adds labels only, use `apply_gmail_filter_to_existing_mail`.
+Create, update, delete, or apply a filter. Gmail has no filter update, so `update` creates the new filter first and deletes the old one after; the filter ID changes, and an omitted `criteria` or `filter_action` keeps the old filter's. Create and update echo the filter Gmail stored, and name anything Gmail added on its own. `apply` runs a filter's label actions on mail already in the mailbox right away (never forwarding; set `dry_run` true to preview) and also needs the gmail.modify scope; for a preview-first replay that adds labels only, use `apply_gmail_filter_to_existing_mail`.
 
 | Parameter | Type | Required | Default | Notes |
 |-----------|------|----------|---------|-------|
 | user_google_email | string | yes | | |
-| action | string | yes | | "create", "update", "delete" or "apply" |
-| criteria | object | for create | | Filter criteria (see below). Optional for update/apply |
-| filter_action | object | for create | | Actions to apply (see below). Optional for update/apply |
-| filter_id | string | for update/delete | | Optional for apply (else pass criteria + filter_action) |
-| dry_run | boolean | no | false | apply only: count matches, change nothing |
-| max_messages | integer | no | 5000 | apply only: cap on messages changed |
+| action | string | yes | | "create", "delete", "update" or "apply" |
+| criteria | object | for create | | Filter criteria (see below). On update, replaces the whole object; omit to keep the old one |
+| filter_action | object | for create | | Actions to apply (see below). On update, replaces the whole object; omit to keep the old one |
+| filter_id | string | for delete/update | | ID of the filter. For apply, pass it or criteria + filter_action for an ad-hoc run |
+| dry_run | boolean | no | false | Apply only: report the search query and match count without changing anything |
+| max_messages | integer | no | 5000 | Apply only: safety cap on messages changed |
 
 **Criteria object keys:** `from`, `to`, `subject`, `query`, `negatedQuery`, `hasAttachment` (bool), `excludeChats` (bool), `size` (int), `sizeComparison` (string).
 
@@ -259,63 +301,280 @@ Gmail keeps history for about a week. An older ID returns 404, which means read 
 
 ## Extended Tools (this fork)
 
-37 additional tools. All take `user_google_email` (string, required) unless noted. Parameters below are exhaustive -- a tool listed with no extra parameters takes only `user_google_email`.
+The sections from Accounts to Delegated-Only Writes cover this fork's extra Gmail tools.
 
-### Accounts
+## Accounts
 
-- `list_gmail_accounts` -- no parameters. Lists every signed-in account as `email | type, auth | tools`: `all tools` means the account is served by a delegated service account and can use the delegated-only tools below; `core tools` means OAuth only. Call this first when unsure which account can do what.
+### list_gmail_accounts
+Lists the accounts this server can act on and what each one supports. Call this first. Use the email as user_google_email on every other tool. "core tools" means everything except the send-as, forwarding-address and auto-forwarding writes; those need "all tools" (Workspace, delegated).
 
-### Trash & Threads
+No parameters.
 
-| Tool | Extra parameters |
-|------|------------------|
-| `trash_gmail_message` / `untrash_gmail_message` | `message_id` (string, required) |
-| `trash_gmail_thread` / `untrash_gmail_thread` | `thread_id` (string, required) |
-| `list_gmail_threads` | `query` (string), `max_results` (int, default 20), `label_ids` (array), `include_spam_trash` (bool, default false), `page_token` (string) |
-| `modify_gmail_thread_labels` | `thread_id` (string, required), `add_label_ids` (array), `remove_label_ids` (array) |
+## Trash & Threads
 
-### Drafts
+### trash_gmail_message
+Moves a message to the trash. Reversible with untrash_gmail_message.
 
-| Tool | Extra parameters |
-|------|------------------|
-| `list_gmail_drafts` | `query` (string), `max_results` (int, default 20), `include_spam_trash` (bool, default false), `page_token` (string) |
-| `get_gmail_draft` / `delete_gmail_draft` / `send_gmail_draft` | `draft_id` (string, required) |
-| `update_gmail_draft` | `draft_id` (string, required), `subject`, `body`, `body_format` ("plain"/"html", default "plain"), `to`, `cc`, `bcc`, `thread_id` (all strings, optional). Only the fields given change. An empty `to`/`cc`/`bcc` removes that header. A new `body` keeps attachments, and is refused when the old body holds an inline image it would drop. |
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| message_id | string | yes | | The ID of the message to trash |
 
-### Lookups
+### untrash_gmail_message
+Removes a message from the trash.
 
-| Tool | Extra parameters |
-|------|------------------|
-| `get_gmail_label` | `label_id` (string, required) |
-| `get_gmail_filter` | `filter_id` (string, required) |
-| `get_gmail_profile` | none |
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| message_id | string | yes | | The ID of the message to restore |
 
-### Push Notifications
+### trash_gmail_thread
+Moves a whole thread to the trash. Reversible with untrash_gmail_thread.
 
-| Tool | Extra parameters |
-|------|------------------|
-| `watch_gmail_mailbox` | `topic_name` (string, required, a Pub/Sub topic), `label_ids` (array), `label_filter_behavior` ("include"/"exclude") |
-| `stop_gmail_mailbox_watch` | none |
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| thread_id | string | yes | | The ID of the thread to trash |
 
-### Settings (read + write, any account)
+### untrash_gmail_thread
+Removes a whole thread from the trash.
 
-| Tool | Extra parameters |
-|------|------------------|
-| `get_gmail_vacation_settings` | none |
-| `update_gmail_vacation_settings` | `enable_auto_reply` (bool, required), `response_body_plain_text`, `response_body_html`, `response_subject` (strings), `restrict_to_contacts`, `restrict_to_domain` (bools), `start_time`, `end_time` (RFC3339 strings) |
-| `get_gmail_imap_settings` | none |
-| `update_gmail_imap_settings` | `enabled` (bool, required), `auto_expunge` (bool), `expunge_behavior` ("archive"/"trash"/"deleteForever"), `max_folder_size` (int) |
-| `get_gmail_pop_settings` | none |
-| `update_gmail_pop_settings` | `access_window` ("disabled"/"fromNowOn"/"allMail", required), `disposition` ("leaveInInbox"/"archive"/"trash"/"markRead", required) |
-| `get_gmail_language_settings` | none |
-| `update_gmail_language_settings` | `display_language` (string, required, e.g. "en-GB") |
-| `get_gmail_auto_forwarding` | none |
-| `list_gmail_forwarding_addresses` | none |
-| `get_gmail_forwarding_address` | `forwarding_email` (string, required) |
-| `list_gmail_send_as` | none |
-| `get_gmail_send_as` | `send_as_email` (string, required) |
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| thread_id | string | yes | | The ID of the thread to restore |
 
-### Delegated-Only Writes (gmail.settings.sharing)
+### list_gmail_threads
+Lists threads with their snippets. Use get_gmail_thread_content for bodies.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| query | string | no | | Gmail search query |
+| max_results | integer | no | 20 | Maximum number of threads to return (1-100) |
+| label_ids | array | no | | Only threads carrying all of these labels |
+| include_spam_trash | boolean | no | false | Include threads from SPAM and TRASH |
+| page_token | string | no | | Token from a previous call for the next page |
+
+### modify_gmail_thread_labels
+Adds or removes labels on every message in a thread. To archive a thread, remove the INBOX label.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| thread_id | string | yes | | The ID of the thread to modify |
+| add_label_ids | array | no | | Label IDs to add |
+| remove_label_ids | array | no | | Label IDs to remove |
+
+## Drafts
+
+### list_gmail_drafts
+Lists drafts in the user's mailbox with their subject and recipients.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| query | string | no | | Gmail search query to filter drafts |
+| max_results | integer | no | 20 | Maximum number of drafts to return (1-100) |
+| include_spam_trash | boolean | no | false | Include drafts from SPAM and TRASH |
+| page_token | string | no | | Token from a previous call for the next page |
+
+### get_gmail_draft
+Gets a draft's headers and plain text body.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| draft_id | string | yes | | The ID of the draft |
+
+### update_gmail_draft
+Edits a draft in place. Only the fields given change; everything else, including attachments, inline images, the HTML part and reply headers, is kept as it is. An explicit subject is always used as given.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| draft_id | string | yes | | The ID of the draft to update |
+| subject | string | no | | New subject |
+| body | string | no | | New body. Replaces the text and HTML parts; attachments stay |
+| body_format | string | no | "plain" | Format of body. "plain" / "html" |
+| to | string | no | | New To header. An empty string removes it |
+| cc | string | no | | New Cc header. An empty string removes it |
+| bcc | string | no | | New Bcc header. An empty string removes it |
+| thread_id | string | no | | Thread to attach to |
+
+A new `body` is refused when the old body holds an inline image it would drop.
+
+### send_gmail_draft
+Sends an existing draft.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| draft_id | string | yes | | The ID of the draft to send |
+
+### delete_gmail_draft
+Deletes a draft. Drafts have no trash; this cannot be undone.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| draft_id | string | yes | | The ID of the draft to delete |
+
+## Lookups
+
+### get_gmail_profile
+Gets the mailbox profile: address, message and thread totals, history ID.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+### get_gmail_label
+Gets one label with its visibility settings and message counts.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| label_id | string | yes | | The label ID (for example INBOX or Label_123) |
+
+### get_gmail_filter
+Gets one filter's criteria and action.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| filter_id | string | yes | | The filter ID |
+
+## Push Notifications
+
+### watch_gmail_mailbox
+Starts push notifications to a Cloud Pub/Sub topic. Expires after 7 days.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| topic_name | string | yes | | Full topic name, projects/<project>/topics/<topic> |
+| label_ids | array | no | | Restrict notifications to these labels |
+| label_filter_behavior | string | no | | "include" or "exclude" the labels |
+
+### stop_gmail_mailbox_watch
+Stops push notifications for the mailbox.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+## Settings (read + write, any account)
+
+### get_gmail_vacation_settings
+Gets the vacation responder (auto reply) settings.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+### update_gmail_vacation_settings
+Updates the vacation responder. Fields left out are cleared by Gmail.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| enable_auto_reply | boolean | yes | | Turn the responder on or off |
+| response_body_plain_text | string | no | | Reply body in plain text |
+| response_body_html | string | no | | Reply body in HTML |
+| response_subject | string | no | | Reply subject |
+| restrict_to_contacts | boolean | no | | Only reply to contacts |
+| restrict_to_domain | boolean | no | | Only reply to the same domain |
+| start_time | string | no | | Start, epoch milliseconds |
+| end_time | string | no | | End, epoch milliseconds |
+
+### get_gmail_imap_settings
+Gets the IMAP settings.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+### update_gmail_imap_settings
+Updates the IMAP settings.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| enabled | boolean | yes | | Whether IMAP is enabled |
+| auto_expunge | boolean | no | | Expunge immediately on delete |
+| expunge_behavior | string | no | | archive, trash, or deleteForever |
+| max_folder_size | integer | no | | Message cap per IMAP folder, 0 for none |
+
+### get_gmail_pop_settings
+Gets the POP settings.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+### update_gmail_pop_settings
+Updates the POP settings.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| access_window | string | yes | | disabled, fromNowOn, or allMail |
+| disposition | string | yes | | What happens to mail after POP fetch. "leaveInInbox" / "archive" / "trash" / "markRead" |
+
+### get_gmail_language_settings
+Gets the display language setting.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+### update_gmail_language_settings
+Updates the display language.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| display_language | string | yes | | RFC 3066 language tag, for example en-GB or de |
+
+### get_gmail_auto_forwarding
+Gets the auto-forwarding setting for the whole mailbox.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+### list_gmail_forwarding_addresses
+Lists the forwarding addresses and their verification status.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+### get_gmail_forwarding_address
+Gets one forwarding address and its verification status.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| forwarding_email | string | yes | | The forwarding address |
+
+### list_gmail_send_as
+Lists the send-as aliases (Settings > Accounts > Send mail as).
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+
+### get_gmail_send_as
+Gets one send-as alias, including its signature HTML.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | yes | | |
+| send_as_email | string | yes | | The alias address |
+
+## Delegated-Only Writes (gmail.settings.sharing)
 
 These seven tools only work for accounts that `list_gmail_accounts` marks `all tools` (a Workspace account served by a delegated service account; `DWD_ALLOWED_DOMAINS` on the server decides which domains qualify). On any other account they refuse before calling Google -- report that to the user instead of retrying.
 
@@ -344,8 +603,8 @@ These seven tools only work for accounts that `list_gmail_accounts` marks `all t
 - Unpaginated search results are incomplete -- always check for and follow `next_page_token` when you need full coverage.
 
 ### Batch Operations
-- Batch tools (`get_gmail_messages_content_batch`, `get_gmail_threads_content_batch`, `batch_modify_gmail_message_labels`) max out at 25 items per call to avoid SSL exhaustion.
-- For larger sets, make multiple batch calls.
+- `get_gmail_messages_content_batch` and `get_gmail_threads_content_batch` fetch in chunks of 25 to avoid SSL exhaustion.
+- `batch_modify_gmail_message_labels` sends `message_ids` in one Gmail call, which accepts up to 1000 ids; split larger sets across calls.
 
 ### Label IDs
 - System labels use uppercase IDs: `INBOX`, `SENT`, `TRASH`, `SPAM`, `DRAFT`, `UNREAD`, `STARRED`, `IMPORTANT`.
@@ -355,8 +614,9 @@ These seven tools only work for accounts that `list_gmail_accounts` marks `all t
 ### Drafts vs Send
 - Use `draft_gmail_message` when you want the user to review before sending. It supports `include_signature` (auto-appends Gmail signature) and `quote_original` (includes quoted reply text).
 - Use `send_gmail_message` for immediate delivery.
+- To forward, pass `forward_message_id` to either tool; the original subject, quoted body and (by default) attachments are carried over, and `body` becomes an optional note.
 
 ### Attachments
 - To find attachments, read the message with `get_gmail_message_content` -- attachment IDs are listed in the response.
-- Download with `get_gmail_attachment_content` using both the message_id and attachment_id.
+- Download with `get_gmail_attachment_content` using both the message_id and attachment_id. Also pass the listed `attachment_index`, since Gmail can refresh attachment IDs between reads.
 - When sending/drafting, attachments can be specified as file paths (auto-encoded) or pre-encoded base64 content (standard base64, not urlsafe).

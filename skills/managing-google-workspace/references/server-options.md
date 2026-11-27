@@ -22,6 +22,7 @@ Both transports serve MCP 2026-07-28 (`server/discover`, no `initialize`) and th
 | OAuth 2.1 | `MCP_ENABLE_OAUTH21=true` | Multi-user HTTP deployment, per-session tokens |
 | External OAuth | `EXTERNAL_OAUTH21_PROVIDER=true` | External OAuth flow with bearer tokens. Requires OAuth 2.1 |
 | Stateless | `WORKSPACE_MCP_STATELESS_MODE=true` | Multi-user + stateless, requires OAuth 2.1 |
+| Sessionless HTTP | `WORKSPACE_MCP_STATELESS_HTTP=true` | No MCP sessions over streamable HTTP, for several instances behind a load balancer; keeps the auth mode and persistence |
 
 ## Tool filtering
 
@@ -63,6 +64,8 @@ Plugin users cannot pass CLI args directly. Use `WORKSPACE_MCP_TOOLS`, `WORKSPAC
 
 `WORKSPACE_MCP_TOOLS` accepts a comma-separated list of services. `WORKSPACE_MCP_TOOL_TIER` accepts `core`, `extended`, or `complete`. `WORKSPACE_MCP_DISABLED_TOOLS` accepts a comma-separated list of exact tool names. CLI args take precedence if both are provided.
 
+`WORKSPACE_MCP_ALWAYS_LOAD_TOOLS` takes tool names in the same form and marks them `_meta["anthropic/alwaysLoad"]: true`, so Claude Code loads them upfront while tool search defers the rest. It has no CLI equivalent.
+
 ## MCP config examples
 
 ```json
@@ -83,6 +86,25 @@ Plugin users cannot pass CLI args directly. Use `WORKSPACE_MCP_TOOLS`, `WORKSPAC
 docker build -t workspace-mcp .
 docker run -p 8000:8000 -e GOOGLE_OAUTH_CLIENT_ID=... -e GOOGLE_OAUTH_CLIENT_SECRET=... workspace-mcp --transport streamable-http
 ```
+
+## Auth tool
+
+### start_google_auth
+Manually start the legacy OAuth 2.0 browser flow, e.g. to re-authenticate with different credentials or retry a failed automatic flow. Disabled when OAuth 2.1 is enabled; normally just call the tool you need and auth happens automatically.
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| user_google_email | string | no | `USER_GOOGLE_EMAIL` env | |
+| service_name | string | yes | | Service to authorize, e.g. `"gmail"`, `"drive"` |
+
+### complete_google_auth
+Finish a sign-in started by start_google_auth when the browser could not reach this server (headless host, remote server, no tunnel).
+
+| Parameter | Type | Required | Default | Notes |
+|-----------|------|----------|---------|-------|
+| authorization_response | string | yes | | The full localhost address the browser landed on, a bare `code=...&state=...` fragment, or the raw code |
+
+Codes work once and expire after 10 minutes. Nothing is stored unless the signed-in account passes the allowlist.
 
 ## Credential loading priority
 

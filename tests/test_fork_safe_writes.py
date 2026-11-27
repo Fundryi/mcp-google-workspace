@@ -131,7 +131,7 @@ async def test_deleting_a_single_event_still_just_works():
 async def test_calendar_update_sends_only_what_was_passed():
     service = Mock()
     service.calendars().patch().execute.return_value = {"id": "c1", "summary": "New"}
-    await _unwrap(cal_ext.manage_calendar)(
+    await _unwrap(cal_ext.manage_calendar_details)(
         service=service,
         user_google_email="u@example.com",
         action="update",
@@ -148,7 +148,7 @@ async def test_calendar_delete_needs_confirmation():
     service = Mock()
     service.calendars().get().execute.return_value = {"summary": "Team"}
     with pytest.raises(Exception, match="confirm=True"):
-        await _unwrap(cal_ext.manage_calendar)(
+        await _unwrap(cal_ext.manage_calendar_details)(
             service=service,
             user_google_email="u@example.com",
             action="delete",

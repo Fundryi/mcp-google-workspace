@@ -1,8 +1,10 @@
 """
 Calendar tools added by this fork.
 
-Upstream can create a calendar and manage its events. It cannot rename or
-delete one, share it, or change what shows up in the calendar list. These do.
+Upstream can create and share a calendar and manage its events. It cannot
+read, rename, empty or delete one, or change what shows up in the calendar
+list. These do. manage_calendar_access also warns on public, domain-wide and
+owner grants, which upstream's sharing does not.
 
 Kept in a separate module so upstream's calendar_tools.py stays mergeable,
 the same way gmail/gmail_extended_tools.py works.
@@ -118,10 +120,18 @@ async def get_calendar_settings(
     )
 
 
-@server.tool(title="Manage Calendar", annotations=_WRITE)
-@handle_http_errors("manage_calendar", service_type="calendar")
+@server.tool(
+    title="Manage Calendar Details",
+    annotations=ToolAnnotations(
+        readOnlyHint=False,
+        destructiveHint=True,
+        idempotentHint=False,
+        openWorldHint=True,
+    ),
+)
+@handle_http_errors("manage_calendar_details", service_type="calendar")
 @require_google_service("calendar", "calendar")
-async def manage_calendar(
+async def manage_calendar_details(
     service,
     user_google_email: str,
     action: Literal["get", "update", "delete", "clear"],
@@ -134,6 +144,7 @@ async def manage_calendar(
 ) -> str:
     """
     Reads, renames, deletes or empties a calendar itself, not its events.
+    To create or share a calendar, use manage_calendar.
 
     An update writes only the fields you pass; the rest keep their values.
     Delete and clear both destroy events for good, so both need confirm=True.
@@ -152,7 +163,7 @@ async def manage_calendar(
         str: The calendar as it stands after the call.
     """
     logger.info(
-        f"[manage_calendar] Email: '{user_google_email}', Action: '{action}', "
+        f"[manage_calendar_details] Email: '{user_google_email}', Action: '{action}', "
         f"Calendar: '{calendar_id}'"
     )
 
@@ -399,7 +410,7 @@ async def manage_calendar_subscription(
 
 EXTENDED_CALENDAR_TOOL_NAMES = [
     "get_calendar_settings",
-    "manage_calendar",
+    "manage_calendar_details",
     "manage_calendar_access",
     "manage_calendar_subscription",
 ]

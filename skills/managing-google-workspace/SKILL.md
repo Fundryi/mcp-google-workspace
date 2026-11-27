@@ -2,11 +2,11 @@
 name: managing-google-workspace
 description: >
   Manages Google Workspace operations across 12 services (Gmail, Drive, Calendar, Docs, Sheets, Slides, Forms, Tasks, Contacts, Chat, Apps Script, Custom Search).
-  Supports MCP tools or CLI via uvx workspace-mcp --cli. Provides tool routing, workflows, and parameter guidance for 150+ tools,
+  Supports MCP tools or the workspace-cli client. Provides tool routing, workflows, and parameter guidance for every tool,
   including this fork's extended Gmail set (drafts, threads, trash, settings, forwarding, send-as aliases, multi-account).
   Triggers for "check my email", "find a file", "schedule a meeting", "update the spreadsheet", "share a doc",
   "create a presentation", "add a task", "look up a contact", or any mention of Google Workspace services.
-allowed-tools: Bash(uvx workspace-mcp *)
+allowed-tools: Bash(workspace-cli *), Bash(uv run workspace-cli *)
 user-invocable: false
 ---
 
@@ -20,11 +20,17 @@ Detect which mode is available and use it.
 If MCP tools from the `google-workspace` server are available, call them directly. The tool names in the tables below are the base names -- prefix with the server name as needed (e.g. `google-workspace:search_gmail_messages`).
 
 ### CLI (no MCP)
-If no MCP tools are available, execute via bash:
+If no MCP tools are available, call a running server via `workspace-cli`:
 
 ```bash
-uvx workspace-mcp --cli <tool_name> --args '{"user_google_email": "USER_EMAIL", ...}'
+workspace-cli list
+workspace-cli call <tool_name> key=value ...
 ```
+
+- Pass `user_google_email=USER_EMAIL` only when the tool schema requires it (legacy OAuth 2.0 without `USER_GOOGLE_EMAIL` set). Omit it for OAuth 2.1 and trusted-gateway servers, which take it from the verified identity.
+- Arguments are `key=value` pairs; values are parsed as JSON when possible, so pass lists and objects as JSON (e.g. `label_ids='["INBOX"]'`).
+- The server must be reachable over HTTP. The default URL is `http://localhost:8000/mcp` (a server started with `--transport streamable-http`); override it with `--url` before the subcommand (`workspace-cli --url <url> call ...`) or `WORKSPACE_MCP_URL`. Plugin users on stdio can set `WORKSPACE_MCP_HTTP_PORT` to expose a loopback sidecar at `http://127.0.0.1:<port>/mcp`.
+- If `workspace-cli` is not on PATH, run `uv run workspace-cli` from a checkout of this repo. Installing it permanently (`uv tool install .` in that checkout) is a manual setup step for the user. Never use `uvx workspace-cli`: an unrelated, abandoned PyPI package squats that name.
 
 Before calling a tool, read the relevant reference file for exact parameter names and types. Only use parameters documented there -- do not invent parameters.
 
@@ -74,7 +80,7 @@ For server options, transport, auth modes, tool filtering, and deployment: [refe
 | Task | Tool |
 |------|------|
 | Search/find emails | `search_gmail_messages` |
-| Read one email | `get_gmail_message_content` |
+| Read one email, or page a long body | `get_gmail_message_content` (`page_offset`, `page_size`, `expected_sha256`) |
 | Read multiple emails | `get_gmail_messages_content_batch` |
 | Read a thread | `get_gmail_thread_content` |
 | Read multiple threads | `get_gmail_threads_content_batch` |
@@ -87,18 +93,24 @@ For server options, transport, auth modes, tool filtering, and deployment: [refe
 | List labels | `list_gmail_labels` |
 | Manage filters | `manage_gmail_filter` |
 | List filters | `list_gmail_filters` |
+| Run a filter over mail already in the mailbox (dry run first) | `apply_gmail_filter_to_existing_mail` |
+| Add/remove labels on every message matching a query (dry run first) | `modify_gmail_messages_by_query` |
+| Sender, subject, date and labels of matching mail, no bodies | `summarize_gmail_messages` |
+| What changed since a history ID | `list_gmail_history` |
 | List signed-in accounts + their capabilities | `list_gmail_accounts` |
 | Trash / untrash | `trash_gmail_message` / `untrash_gmail_message` / `trash_gmail_thread` / `untrash_gmail_thread` |
 | List/read threads, thread labels | `list_gmail_threads` / `modify_gmail_thread_labels` |
 | Manage drafts | `list_gmail_drafts` / `get_gmail_draft` / `update_gmail_draft` / `send_gmail_draft` / `delete_gmail_draft` |
 | Profile, one label, one filter | `get_gmail_profile` / `get_gmail_label` / `get_gmail_filter` |
 | Vacation responder | `get_gmail_vacation_settings` / `update_gmail_vacation_settings` |
-| IMAP / POP / language settings | `get/update_gmail_imap_settings` / `get/update_gmail_pop_settings` / `get/update_gmail_language_settings` |
-| Auto-forwarding + forwarding addresses | `get/update_gmail_auto_forwarding` / `list/get/create/delete_gmail_forwarding_address(es)` |
-| Send-as aliases + signatures | `list/get/create/update/delete/verify_gmail_send_as` |
+| IMAP settings | `get_gmail_imap_settings` / `update_gmail_imap_settings` |
+| POP settings | `get_gmail_pop_settings` / `update_gmail_pop_settings` |
+| Language settings | `get_gmail_language_settings` / `update_gmail_language_settings` |
+| Auto-forwarding + forwarding addresses (read) | `get_gmail_auto_forwarding` / `list_gmail_forwarding_addresses` / `get_gmail_forwarding_address` |
+| Send-as aliases + signatures (read) | `list_gmail_send_as` / `get_gmail_send_as` |
 | Push notifications (Pub/Sub) | `watch_gmail_mailbox` / `stop_gmail_mailbox_watch` |
 
-Accounts differ in capability: the sharing-scope writes (send-as and forwarding-address create/update/delete, auto-forwarding update) work only on accounts `list_gmail_accounts` marks `all tools`. When such a call refuses, report it -- do not retry.
+Accounts differ in capability: the sharing-scope writes (`update_gmail_auto_forwarding`, `create_gmail_forwarding_address`, `delete_gmail_forwarding_address`, `create_gmail_send_as`, `update_gmail_send_as`, `delete_gmail_send_as`, `verify_gmail_send_as`) are registered only when the server has a delegated service account, and work only on accounts `list_gmail_accounts` marks `all tools`. When such a call refuses, report it -- do not retry.
 
 At `--tool-tier extended` these rows are not loaded and return -32602: `list_gmail_accounts`, the vacation update, IMAP/POP/language, auto-forwarding, forwarding addresses, send-as and push notifications. They need `--tool-tier complete`.
 
@@ -114,6 +126,7 @@ For parameters: [references/gmail.md](references/gmail.md)
 | Download file | `get_drive_file_download_url` |
 | Create file | `create_drive_file` |
 | Create folder | `create_drive_folder` |
+| Create shortcut | `create_drive_file` (`shortcut_target_id`) |
 | Copy file | `copy_drive_file` |
 | Update file metadata | `update_drive_file` |
 | Share / set permissions | `set_drive_file_permissions` |
@@ -122,6 +135,12 @@ For parameters: [references/gmail.md](references/gmail.md)
 | Get shareable link | `get_drive_shareable_link` |
 | Check public access | `check_drive_file_public_access` |
 | Import file to Google Doc | `import_to_google_doc` |
+| Import spreadsheet (XLSX, CSV, ...) to Google Sheets | `import_to_google_sheets` |
+| Import presentation (PPTX, ...) to Google Slides | `import_to_google_slides` |
+| List, trash or restore trashed files | `manage_drive_trash` |
+| What changed since a page token | `list_drive_changes` |
+| Saved versions of a file | `list_drive_file_revisions` |
+| Who changed, moved, shared or deleted what, and when | `query_drive_activity` |
 
 For parameters: [references/drive.md](references/drive.md)
 
@@ -130,9 +149,16 @@ For parameters: [references/drive.md](references/drive.md)
 | Task | Tool |
 |------|------|
 | List calendars | `list_calendars` |
+| Create secondary calendar / share calendar, list, update or remove access | `manage_calendar` |
 | Get events | `get_events` |
-| Create/update/delete event (explicit offsets preserve instants; check saved times) | `manage_event` |
+| Create/update/delete/move event (explicit offsets preserve instants; check saved times) | `manage_event` |
+| Out of office (auto-decline) | `manage_out_of_office` |
+| Focus time (auto-decline, DND) | `manage_focus_time` |
 | Check availability | `query_freebusy` |
+| Account settings (time zone, locale, week start) | `get_calendar_settings` |
+| Read, rename, delete or empty a calendar itself | `manage_calendar_details` |
+| List, share or remove a calendar's access | `manage_calendar_access` |
+| Your calendar list: follow, unfollow, name, color, visibility | `manage_calendar_subscription` |
 
 For parameters: [references/calendar.md](references/calendar.md)
 
@@ -143,8 +169,9 @@ For parameters: [references/calendar.md](references/calendar.md)
 | Read doc as Markdown | `get_doc_as_markdown` |
 | Read doc content (raw) | `get_doc_content` |
 | Read plain text with link/chip targets and document segments | `get_doc_content(preserve_context=True)` |
+| Read only the section under one heading | `get_doc_as_markdown(heading=...)` or `get_doc_content(heading=...)` |
 | Create new doc | `create_doc` |
-| Modify text / apply styles | `modify_doc_text` |
+| Modify text / apply styles (by index or by `heading`) | `modify_doc_text` |
 | Insert elements (tables, lists, breaks) | `insert_doc_elements` |
 | Insert image | `insert_doc_image` |
 | Create table with data | `create_table_with_data` |
@@ -169,12 +196,18 @@ For parameters: [references/docs.md](references/docs.md)
 | Read cell values | `read_sheet_values` |
 | Write/append/clear values | `modify_sheet_values` |
 | Insert smart chips | `modify_sheet_values` (`chips`) |
+| Copy/paste a range with formulas and formatting | `modify_sheet_values` (`source_range`) |
+| Load rows from a local CSV/TSV file into an existing sheet | `modify_sheet_values` (`file_path`) |
 | Format cells | `format_sheet_range` |
 | Conditional formatting | `manage_conditional_formatting` |
 | Get spreadsheet info | `get_spreadsheet_info` |
 | Create spreadsheet | `create_spreadsheet` |
 | Create sheet (tab) | `create_sheet` |
+| Rename/delete/hide/reorder/style tab | `manage_sheet_tab` |
+| Resize/freeze/hide/insert/delete rows and columns | `resize_sheet_dimensions` |
 | Move rows between sheets | `move_sheet_rows` |
+| List structured tables | `list_sheet_tables` |
+| Append rows to structured table | `append_table_rows` |
 | Manage named ranges | `manage_named_range` |
 | List spreadsheets | `list_spreadsheets` |
 | Comments | `manage_spreadsheet_comment` / `list_spreadsheet_comments` |
@@ -185,12 +218,13 @@ For parameters: [references/sheets.md](references/sheets.md)
 
 | Task | Tool |
 |------|------|
-| Get presentation | `get_presentation` |
-| Get specific slide | `get_page` |
-| Get slide thumbnail | `get_page_thumbnail` |
+| List slides and layouts | `get_presentation` (`action="deck"`) |
+| Read a slide's elements and text | `get_presentation` (`action="page"`) |
+| A slide's geometry and styles as JSON | `get_presentation` (`action="markup"`) |
+| Look at a slide (render to image) | `render_page_to_image` |
 | Create presentation | `create_presentation` |
 | Batch update | `batch_update_presentation` |
-| Speaker notes | `get_presentation` (`include_speaker_notes`) + `batch_update_presentation` |
+| Speaker notes | `get_presentation` (`action="page"`) + `batch_update_presentation` |
 | Comments | `manage_presentation_comment` / `list_presentation_comments` |
 
 For parameters: [references/slides.md](references/slides.md)
@@ -233,6 +267,7 @@ For parameters: [references/tasks.md](references/tasks.md)
 | Get contact group | `get_contact_group` |
 | Manage contact group | `manage_contact_group` |
 | List all contacts | `list_contacts` |
+| Search addresses saved from mail but never added to Contacts | `search_other_contacts` |
 
 For parameters: [references/contacts.md](references/contacts.md)
 
@@ -241,12 +276,15 @@ For parameters: [references/contacts.md](references/contacts.md)
 | Task | Tool |
 |------|------|
 | List spaces | `list_spaces` |
+| List a space's members | `list_spaces` (`space_id`) |
 | Get messages | `get_messages` |
 | Search messages | `search_messages` |
 | Send message | `send_message` |
-| Edit a message already sent | `send_message` with `message_name` |
+| Edit a message already sent | `send_message` (`message_name`) |
 | React to message | `create_reaction` |
 | Download attachment | `download_chat_attachment` |
+| A space's members with role and state (Workspace only) | `list_chat_members` |
+| Rewrite the text of your own sent message (Workspace only) | `update_chat_message` |
 
 For parameters: [references/chat.md](references/chat.md)
 
@@ -282,8 +320,9 @@ For parameters: [references/search.md](references/search.md)
 | Task | Tool |
 |------|------|
 | Start OAuth flow | `start_google_auth` |
+| Finish a sign-in by pasting the localhost address the browser landed on | `complete_google_auth` |
 
-Parameters: `user_google_email` (string, optional), `service_name` (string, required -- e.g. `"gmail"`, `"drive"`). Legacy OAuth 2.0 only -- disabled when OAuth 2.1 is enabled. In most cases, just call the tool you need and auth happens automatically.
+Legacy OAuth 2.0 only -- disabled when OAuth 2.1 is enabled. In most cases, just call the tool you need and auth happens automatically. For parameters: [references/server-options.md](references/server-options.md#start_google_auth)
 
 ## Common Workflows
 
@@ -323,4 +362,4 @@ Parameters: `user_google_email` (string, optional), `service_name` (string, requ
 
 ## Tips
 
-- **Check parameters**: In CLI mode, run `uvx workspace-mcp --cli <tool> --help` for any unfamiliar tool.
+- **Check parameters**: The reference files document every parameter of every tool. In CLI mode, `workspace-cli list` shows which tools the running server exposes.

@@ -99,11 +99,11 @@ and HTTP. That takes FastMCP 4, built on MCP SDK 2. The mcp 1.x line stops at
 2025-11-25, its newest release included.
 
 - Keep `fastmcp>=4` in pyproject.toml. Upstream moved to 4.x in v2.0, so
-  take upstream's pyproject.toml and uv.lock on a merge unless we add a
-  dependency of our own. Re-lock with `uvx uv@0.5.31 lock`, which
-  writes the lock format upstream uses. A current uv rewrites every line. The
-  header must keep `revision = 1` on line 2: 0.5.31 keeps that line but does
-  not add it back once it is gone.
+  take upstream's pyproject.toml and uv.lock on a merge, then re-apply our
+  own security floors in pyproject.toml and re-lock. Re-lock with
+  `uvx uv@0.13.10 lock`, which writes the lock format upstream uses
+  (`revision = 5` on line 2). An older uv writes an older revision and
+  rewrites every line.
 - Failures come back as a tool result with `isError: true` and a text body:
   bad input, Google errors, refusals. An unknown tool name is the one protocol
   error, -32602, raised by `core/unknown_tool_middleware.py` (FastMCP 4 alone
@@ -160,7 +160,8 @@ On Windows, 7 upstream tests always fail: POSIX file modes and HOME paths in
 `test_credential_security.py`, `test_attachment_storage.py`,
 `test_startup_ui.py` and `test_oauth_config_client_secret_file.py`, and both
 cases of `test_stdio_tool_listing.py`, whose child process gets no home
-directory. They pass on Linux. Everything else must be green.
+directory. Both `huge.csv` cases of `test_modify_values_from_file.py` error
+there too. They pass on Linux. Everything else must be green.
 
 Match upstream's conventions in files we add. New tools go in
 `*_extended_tools.py` modules with one import line at the bottom of the

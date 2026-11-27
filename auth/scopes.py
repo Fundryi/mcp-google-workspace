@@ -75,8 +75,6 @@ TASKS_READONLY_SCOPE = "https://www.googleapis.com/auth/tasks.readonly"
 # Google Contacts (People API) scopes
 CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts"
 CONTACTS_READONLY_SCOPE = "https://www.googleapis.com/auth/contacts.readonly"
-# Fork: "other contacts" are the addresses Google saved from your mail but that
-# you never added to Contacts. A separate scope, and a separate People resource.
 CONTACTS_OTHER_READONLY_SCOPE = (
     "https://www.googleapis.com/auth/contacts.other.readonly"
 )
@@ -214,7 +212,7 @@ TASKS_SCOPES = [TASKS_SCOPE, TASKS_READONLY_SCOPE]
 CONTACTS_SCOPES = [
     CONTACTS_SCOPE,
     CONTACTS_READONLY_SCOPE,
-    CONTACTS_OTHER_READONLY_SCOPE,  # fork: search_other_contacts
+    CONTACTS_OTHER_READONLY_SCOPE,
 ]
 
 CUSTOM_SEARCH_SCOPES = [CUSTOM_SEARCH_SCOPE]
