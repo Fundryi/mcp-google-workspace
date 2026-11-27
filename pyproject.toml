@@ -11,8 +11,8 @@ keywords = [ "mcp", "google", "workspace", "llm", "ai", "claude", "model", "cont
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
- "fastapi>=0.133.0",
- "fastmcp>=4.1.2",
+ "fastapi>=0.163.2",
+ "fastmcp>=4.2.6",
  "google-api-python-client>=2.201.0",
  "google-auth-httplib2>=0.2.0",
  "google-auth-oauthlib>=1.2.2",
@@ -25,7 +25,7 @@ dependencies = [
  "cryptography>=50.0.0",
  "defusedxml>=0.7.1",
  "email-validator>=2.0.0",
- "pypdf>=6.21.2",
+ "pypdf>=7.2.0",
  "pytz>=2026.1.post1",
  "tzdata>=2026.1",
  "markdown-it-py>=3.0.0",
@@ -154,7 +154,6 @@ markers = [
     "integration: marks tests as requiring real external services (deselect with '-m \"not integration\"')",
 ]
 filterwarnings = [
-    "ignore::authlib.deprecate.AuthlibDeprecationWarning",
     "ignore:PdfWriter.add_object\\(\\) is unavailable:UserWarning",
 ]
 
