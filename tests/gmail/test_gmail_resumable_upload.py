@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.
 import core.utils as core_utils
 import gmail.gmail_tools as gmail_tools
 from core.utils import UserInputError
+from gmail.gmail_helpers import send_message_once
 from gmail.gmail_tools import _gmail_message_kwargs
 
 
@@ -117,4 +118,27 @@ def test_resumable_draft_end_to_end_sends_chunks(monkeypatch):
 
     assert result == {"id": "draft-big"}
     # init, first chunk (308), last chunk (200): every scripted response used.
+    assert http._iterable == []
+
+
+@pytest.mark.asyncio
+async def test_resumable_send_goes_through_send_message_once(monkeypatch):
+    monkeypatch.setattr(gmail_tools, "GMAIL_UPLOAD_CHUNK_BYTES", 256 * 1024)
+    size = 256 * 1024 + 1000
+    upload_url = "https://gmail.googleapis.com/resumable/session/send"
+    http = HttpMockSequence(
+        [
+            ({"status": "200", "location": upload_url}, ""),
+            ({"status": "308", "range": f"bytes=0-{256 * 1024 - 1}"}, ""),
+            ({"status": "200"}, json.dumps({"id": "sent-big"})),
+        ]
+    )
+    service = build("gmail", "v1", http=http, static_discovery=True)
+
+    send_kwargs = _gmail_message_kwargs(_raw(size), {})
+    send_kwargs.pop("userId")
+    send_body = send_kwargs.pop("body", None)
+    result = await send_message_once(service, send_body, **send_kwargs)
+
+    assert result == {"id": "sent-big"}
     assert http._iterable == []
