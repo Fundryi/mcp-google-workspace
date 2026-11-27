@@ -73,7 +73,7 @@ still send some emails when `send_updates="none"`.
 | start_time | string | for create | | RFC 3339. An explicit offset fixes the instant; without one, pass `start_timezone` or `timezone`. Date-only creates an all-day event |
 | end_time | string | for create | | RFC 3339, same rules as `start_time`. All-day end dates are exclusive |
 | event_id | string | for update/delete/move/rsvp | | Event ID |
-| confirm_recurring | boolean | no | false | Required as true to delete a repeating event, which removes every instance. To drop one instance, pass that instance's own event_id |
+| confirm_recurring | boolean | no | false | Required as true to delete a repeating event's series master, which removes every instance, past ones included; notifications follow `send_updates`. To drop one instance, pass that instance's own event_id. Delete reads the event first to check; if that read fails, nothing is deleted |
 | calendar_id | string | no | primary | Source calendar for move |
 | destination_calendar_id | string | for move | | New organizer calendar ID |
 | description | string | no | | Event description |

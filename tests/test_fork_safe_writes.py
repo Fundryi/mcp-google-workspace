@@ -9,6 +9,7 @@ import sys
 from unittest.mock import Mock
 
 import pytest
+from googleapiclient.errors import HttpError
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -112,6 +113,19 @@ async def test_deleting_a_repeating_event_needs_confirmation():
             service=service, user_google_email="u@example.com", event_id="e1"
         )
     service.events().delete.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [403, 404, 429, 500])
+async def test_a_failed_preflight_read_deletes_nothing(status):
+    service = Mock()
+    service.events().get().execute.side_effect = HttpError(Mock(status=status), b"{}")
+    with pytest.raises(Exception, match="Nothing was deleted") as raised:
+        await _unwrap(cal._delete_event_impl)(
+            service=service, user_google_email="u@example.com", event_id="e1"
+        )
+    service.events().delete.assert_not_called()
+    assert ("rate limit exceeded" in str(raised.value)) is (status == 429)
 
 
 @pytest.mark.asyncio

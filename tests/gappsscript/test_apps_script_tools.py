@@ -1732,7 +1732,23 @@ async def test_delete_script_trigger_by_handler():
 
     preview = await _delete_script_trigger_impl(**kwargs)
 
+    assert "would install or update" in preview and "Nothing was changed" in preview
+    mock_service.projects().updateContent.assert_not_called()
+    mock_service.scripts().run().execute.assert_not_called()
+
+    mock_service.projects().getContent().execute.return_value = {
+        "files": [
+            {
+                "name": _TRIGGER_ADMIN_FILE_NAME,
+                "type": "SERVER_JS",
+                "source": _TRIGGER_ADMIN_SOURCE,
+            }
+        ]
+    }
+    preview = await _delete_script_trigger_impl(**kwargs)
+
     assert "Dry run: 2 trigger(s)" in preview and "Nothing was deleted" in preview
+    mock_service.projects().updateContent.assert_not_called()
     assert "zzz999" not in preview
     _, run_kwargs = mock_service.scripts().run.call_args
     assert run_kwargs["body"]["function"] == "__mcpListTriggers"
@@ -1753,6 +1769,69 @@ async def test_delete_script_trigger_by_handler():
     assert "abc123" in result and "def456" in result
     _, run_kwargs = mock_service.scripts().run.call_args
     assert run_kwargs["body"]["parameters"] == [None, "sendDailyReport"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("helper", ["missing", "current"])
+@pytest.mark.parametrize("handler_function", [None, "sendDailyReport"])
+async def test_explicit_dry_run_never_writes_or_deletes(helper, handler_function):
+    service = Mock()
+    files = (
+        []
+        if helper == "missing"
+        else [
+            {
+                "name": _TRIGGER_ADMIN_FILE_NAME,
+                "type": "SERVER_JS",
+                "source": _TRIGGER_ADMIN_SOURCE,
+            }
+        ]
+    )
+    service.projects().getContent().execute.return_value = {"files": files}
+    service.scripts().run().execute.return_value = {
+        "response": {
+            "result": json.dumps(
+                [
+                    {"uniqueId": "abc123", "handlerFunction": "sendDailyReport"},
+                    {"uniqueId": "def456", "handlerFunction": "sendDailyReport"},
+                ]
+            )
+        }
+    }
+    service.reset_mock()
+    fn = _undecorated(manage_script_trigger)
+
+    deleted = await fn(
+        service,
+        "u@e.com",
+        "delete",
+        "script123",
+        trigger_id="abc123",
+        handler_function=handler_function,
+        deployment_id="deployment123",
+        dry_run=True,
+    )
+    listed = await fn(
+        service,
+        "u@e.com",
+        "list",
+        "script123",
+        deployment_id="deployment123",
+        dry_run=True,
+    )
+
+    service.projects().updateContent.assert_not_called()
+    run_functions = [
+        c.kwargs["body"]["function"] for c in service.scripts().run.call_args_list
+    ]
+    assert "__mcpDeleteTrigger" not in run_functions
+    if helper == "missing":
+        assert run_functions == []
+        assert "matches are unknown" in deleted and "Nothing was changed" in deleted
+        assert "Nothing was changed" in listed
+    else:
+        assert "Dry run: 1 trigger(s)" in deleted and "def456" not in deleted
+        assert "abc123" in listed and "def456" in listed
 
 
 @pytest.mark.asyncio

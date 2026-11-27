@@ -1696,11 +1696,15 @@ function __mcpDeleteTrigger(uniqueId, handlerFunction) {
 )
 
 
-async def _ensure_trigger_admin_file(service: Any, script_id: str) -> None:
+async def _ensure_trigger_admin_file(
+    service: Any, script_id: str, install: bool = True
+) -> bool:
     """Install or refresh the trigger helper file without touching other files.
 
     Holds the per-script update lock so it cannot race manage_script_content.
     A same-named file is only overwritten when it carries the helper marker.
+    Returns False, writing nothing, when the helper is missing or outdated and
+    install is False.
     """
     admin_file = {
         "name": _TRIGGER_ADMIN_FILE_NAME,
@@ -1722,7 +1726,7 @@ async def _ensure_trigger_admin_file(service: Any, script_id: str) -> None:
             None,
         )
         if current_source == _TRIGGER_ADMIN_SOURCE:
-            return
+            return True
         if current_source is not None and not current_source.startswith(
             _TRIGGER_ADMIN_MARKER
         ):
@@ -1731,6 +1735,8 @@ async def _ensure_trigger_admin_file(service: Any, script_id: str) -> None:
                 f"contains a user-managed {_TRIGGER_ADMIN_FILE_NAME}.gs file. "
                 "Rename that file before managing triggers."
             )
+        if not install:
+            return False
 
         merged_files = _merge_script_files(existing_files, [admin_file])
         await asyncio.to_thread(
@@ -1738,6 +1744,7 @@ async def _ensure_trigger_admin_file(service: Any, script_id: str) -> None:
             .updateContent(scriptId=script_id, body={"files": merged_files})
             .execute
         )
+        return True
 
 
 async def _run_trigger_admin(
@@ -1747,8 +1754,13 @@ async def _run_trigger_admin(
     parameters: List[Optional[str]],
     dev_mode: bool,
     deployment_id: Optional[str],
-) -> List[Dict[str, Any]]:
-    """Ensure the executed code has the helper, run it, and parse its JSON result."""
+    install_helper: bool = True,
+) -> Optional[List[Dict[str, Any]]]:
+    """Ensure the executed code has the helper, run it, and parse its JSON result.
+
+    Returns None, without running anything, when dev_mode needs the helper
+    installed or updated and install_helper is False.
+    """
     if not deployment_id:
         deployment_id = await _resolve_execution_deployment_id(service, script_id)
     if not deployment_id:
@@ -1758,7 +1770,8 @@ async def _run_trigger_admin(
         )
 
     if dev_mode:
-        await _ensure_trigger_admin_file(service, script_id)
+        if not await _ensure_trigger_admin_file(service, script_id, install_helper):
+            return None
     else:
         deployment = await asyncio.to_thread(
             service.projects()
@@ -1784,9 +1797,10 @@ async def _run_trigger_admin(
         ):
             raise UserInputError(
                 f"Deployment '{deployment_id}' (version {version_number}) does not "
-                f"contain {function_name}. Run with dev_mode=True as the project "
-                "owner to provision the helper, then create a new version and "
-                "update the deployment before using dev_mode=False."
+                f"contain {function_name}. With the user's approval, run "
+                'action="list" with dev_mode=True as the project owner to install '
+                "the helper. To use dev_mode=False afterwards, create a new version "
+                "and update the API Executable deployment."
             )
 
     body: Dict[str, Any] = {"function": function_name, "devMode": dev_mode}
@@ -1810,14 +1824,29 @@ async def _list_script_triggers_impl(
     script_id: str,
     dev_mode: bool = True,
     deployment_id: Optional[str] = None,
+    dry_run: Optional[bool] = None,
 ) -> str:
     """Internal implementation for manage_script_trigger list."""
     logger.info(f"[list_script_triggers] Email: {user_google_email}, ID: {script_id}")
 
     triggers = await _run_trigger_admin(
-        service, script_id, "__mcpListTriggers", [], dev_mode, deployment_id
+        service,
+        script_id,
+        "__mcpListTriggers",
+        [],
+        dev_mode,
+        deployment_id,
+        install_helper=dry_run is not True,
     )
 
+    if triggers is None:
+        return (
+            f"Dry run: script {script_id} lacks the current "
+            f"{_TRIGGER_ADMIN_FILE_NAME}.gs trigger helper, so its triggers are "
+            "unknown: listing them would change the project. Nothing was changed. "
+            "With the user's approval, run this list without dry_run=True to "
+            "install the helper."
+        )
     if not triggers:
         return f"No triggers found for the current user on script: {script_id}"
 
@@ -1856,16 +1885,20 @@ async def manage_script_trigger(
     handler_function: Optional[str] = None,
     dev_mode: bool = True,
     deployment_id: Optional[str] = None,
-    dry_run: bool = True,
+    dry_run: Optional[bool] = None,
 ) -> str:
     """
     List or delete the current user's installable triggers on a script project.
 
-    The Apps Script REST API has no triggers resource, so in dev_mode both actions
-    provision (or refresh) a small helper file and run it via the Execution
-    API - the only way to inspect or change trigger state without opening the
-    editor. Neither action is read-only: the helper file may be written into the
-    project on first use. To create a trigger, use `generate_trigger_code` to
+    The Apps Script REST API has no triggers resource, so the tool runs helper
+    functions (__mcpListTriggers, __mcpDeleteTrigger) in the project via the
+    Execution API - the only way to inspect or change trigger state without
+    opening the editor. In dev_mode, "list" and a live delete may install or
+    refresh the helper file in the project. A preview never does: it runs the
+    project's __mcpListTriggers to read the triggers, then writes and deletes
+    nothing. If the helper needs setup, the preview says so and the matches are
+    unknown. With dev_mode=False the selected deployment must already contain
+    the helper. To create a trigger, use `generate_trigger_code` to
     produce the setup code, add it with `manage_script_content`, then run it with
     `run_script_function`.
 
@@ -1875,8 +1908,8 @@ async def manage_script_trigger(
           removes one trigger; handler_function alone removes EVERY trigger
           calling that function; both together remove the trigger only if its
           handler also matches. At least one is required; run "list" first to
-          find a trigger's unique ID. Deleting by handler_function alone only
-          previews the matches until dry_run=False.
+          find a trigger's unique ID. Deleting by handler_function alone
+          previews by default; deleting by trigger_id is live by default.
 
     Args:
         service: Injected Google API service client
@@ -1891,8 +1924,10 @@ async def manage_script_trigger(
             already exist in the deployed version.
         deployment_id: Optional API Executable deployment ID. When omitted, the
             highest versioned API Executable deployment is used.
-        dry_run: With handler_function and no trigger_id, list what would be
-            deleted and delete nothing (default True). Set False to delete.
+        dry_run: True previews either action and either selector: it lists
+            the matches and changes nothing, not even the helper file. False
+            runs live. Omitted: a handler-only delete previews, a delete with
+            trigger_id and "list" run live.
 
     Returns:
         str: Formatted list of triggers, or a summary of the trigger(s) deleted.
@@ -1900,7 +1935,7 @@ async def manage_script_trigger(
     action = action.lower().strip()
     if action == "list":
         return await _list_script_triggers_impl(
-            service, user_google_email, script_id, dev_mode, deployment_id
+            service, user_google_email, script_id, dev_mode, deployment_id, dry_run
         )
     elif action == "delete":
         return await _delete_script_trigger_impl(
@@ -1925,21 +1960,52 @@ async def _delete_script_trigger_impl(
     handler_function: Optional[str] = None,
     dev_mode: bool = True,
     deployment_id: Optional[str] = None,
-    dry_run: bool = True,
+    dry_run: Optional[bool] = None,
 ) -> str:
     """Internal implementation for manage_script_trigger delete."""
     if not trigger_id and not handler_function:
         raise UserInputError("Provide trigger_id or handler_function (or both).")
 
+    if trigger_id and handler_function:
+        selector = f"trigger {trigger_id} if it calls {handler_function}"
+    elif trigger_id:
+        selector = f"trigger {trigger_id}"
+    else:
+        selector = f"every trigger calling {handler_function}"
+
     # Fork: a handler name can match many triggers, so preview before deleting.
-    if not trigger_id and dry_run:
+    preview = not trigger_id if dry_run is None else dry_run
+    if preview:
         triggers = await _run_trigger_admin(
-            service, script_id, "__mcpListTriggers", [], dev_mode, deployment_id
+            service,
+            script_id,
+            "__mcpListTriggers",
+            [],
+            dev_mode,
+            deployment_id,
+            install_helper=False,
         )
-        matches = [t for t in triggers if t.get("handlerFunction") == handler_function]
+        if triggers is None:
+            return (
+                f"Dry run: script {script_id} lacks the current "
+                f"{_TRIGGER_ADMIN_FILE_NAME}.gs trigger helper, so the matches are "
+                "unknown: listing them would change the project. Nothing was "
+                "changed. The real run (dry_run=False) would install or update "
+                f"the helper, then delete {selector}. To see the matches first, "
+                'with the user\'s approval run action="list" with dev_mode=True '
+                "as the project owner (it installs the helper), then repeat this "
+                "dry run."
+            )
+        matches = [
+            t
+            for t in triggers
+            if (not trigger_id or t.get("uniqueId") == trigger_id)
+            and (not handler_function or t.get("handlerFunction") == handler_function)
+        ]
         output = [
-            f"Dry run: {len(matches)} trigger(s) on script {script_id} call "
-            f"{handler_function}. Nothing was deleted; pass dry_run=False to delete."
+            f"Dry run: {len(matches)} trigger(s) on script {script_id} would be "
+            f"deleted ({selector}). Nothing was deleted; pass dry_run=False to "
+            "delete."
         ]
         output += [f"- unique ID: {t.get('uniqueId', 'Unknown')}" for t in matches]
         return "\n".join(output)

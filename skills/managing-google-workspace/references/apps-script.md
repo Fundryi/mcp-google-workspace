@@ -150,7 +150,7 @@ Read execution activity: recent processes or aggregate metrics.
 ## Triggers
 
 ### manage_script_trigger
-List or delete the current user's installable triggers on a project. The Apps Script REST API has no triggers resource, so both actions provision a collision-protected helper file and run it through an API Executable deployment; neither action is read-only. Requires the `script.scriptapp` scope.
+List or delete the current user's installable triggers on a project. The Apps Script REST API has no triggers resource, so the tool runs helper functions (`__mcpListTriggers`, `__mcpDeleteTrigger`) in the project through an API Executable deployment. In dev mode, `list` and a live delete may install or refresh the collision-protected helper file; a preview never does. A preview runs the project's `__mcpListTriggers` to read the triggers, then writes and deletes nothing. If the helper needs setup, the preview says so and the matches are unknown; with the user's approval, run `action="list"` with `dev_mode=true` as the project owner to install it, then preview again. With `dev_mode=false`, the selected deployment must already contain the helper. Requires the `script.scriptapp` scope.
 
 | Parameter | Type | Required | Default | Notes |
 |-----------|------|----------|---------|-------|
@@ -161,9 +161,9 @@ List or delete the current user's installable triggers on a project. The Apps Sc
 | handler_function | any | no | | Delete every trigger calling this function (delete only) |
 | dev_mode | boolean | no | true | Latest saved code; Google restricts development mode to the project owner |
 | deployment_id | any | no | | API Executable deployment; omit to auto-select the highest version |
-| dry_run | boolean | no | true | With `handler_function` and no `trigger_id`, only list the matches. Set false to delete |
+| dry_run | boolean | no | per action | `true` previews either action and either selector: lists the matches and changes nothing, the helper file included. `false` runs live. Omitted: a handler-only delete previews; `list` and a delete with `trigger_id` run live |
 
-For `delete`, provide `trigger_id` and/or `handler_function` (at least one); when both are given, a trigger must match both to be deleted. Run `action="list"` first to find a trigger's unique ID. Deleting by `handler_function` alone previews the matches until `dry_run=false`.
+For `delete`, provide `trigger_id` and/or `handler_function` (at least one); when both are given, a trigger must match both to be deleted. Run `action="list"` first to find a trigger's unique ID. Deleting by `handler_function` alone previews by default; a delete with `trigger_id` is live unless you pass `dry_run=true`, which previews either selector.
 
 ---
 

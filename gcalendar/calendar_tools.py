@@ -14,7 +14,13 @@ import pytz
 from googleapiclient.errors import HttpError
 
 from auth.service_decorator import require_google_service
-from core.utils import handle_http_errors, StringList, StringOrDictList, UserInputError
+from core.utils import (
+    handle_http_errors,
+    is_rate_limited,
+    StringList,
+    StringOrDictList,
+    UserInputError,
+)
 from gcalendar.calendar_helpers import (
     _apply_transparency_if_valid,
     _apply_visibility_if_valid,
@@ -817,23 +823,29 @@ async def _delete_event_impl(
             logger.error(
                 f"[delete_event] Event not found during pre-delete verification: {get_error}"
             )
-            message = f"Event not found during verification. The event with ID '{event_id}' could not be found in calendar '{calendar_id}'. This may be due to incorrect ID format or the event no longer exists."
+            message = f"Event not found during verification. The event with ID '{event_id}' could not be found in calendar '{calendar_id}'. This may be due to incorrect ID format or the event no longer exists. Nothing was deleted."
             raise Exception(message)
-        else:
-            logger.warning(
-                f"[delete_event] Error during pre-delete verification, but proceeding with deletion: {get_error}"
-            )
+        if is_rate_limited(get_error):
+            raise Exception(
+                "Google Calendar rate limit exceeded. Nothing was deleted. Retry later."
+            ) from get_error
+        raise Exception(
+            f"Could not read event '{event_id}' before deleting it (HTTP "
+            f"{get_error.resp.status}), so it is unknown whether it repeats. "
+            "Nothing was deleted. Check access to the calendar, then retry."
+        ) from get_error
 
     # Deleting the master of a repeating event takes every instance with it,
     # past ones included, and there is no undo. Say so before doing it.
     recurrence = existing_event.get("recurrence")
     if recurrence and not confirm_recurring:
         raise Exception(
-            f"'{existing_event.get('summary', event_id)}' is a repeating event "
-            f"({'; '.join(recurrence)}). Deleting it removes every instance, past "
-            "ones included, and guests are told it is cancelled. To delete one "
-            "instance, pass that instance's own event_id. To delete the whole "
-            "series, call again with confirm_recurring=True."
+            f"'{existing_event.get('summary', event_id)}' is the master of a "
+            f"repeating event ({'; '.join(recurrence)}). Deleting it removes every "
+            "instance, past ones included; guest notifications follow "
+            f"send_updates ('{send_updates}'). To delete one instance, pass that "
+            "instance's own event_id. To delete the whole series, call again "
+            "with confirm_recurring=True."
         )
 
     # Proceed with the deletion
@@ -1046,7 +1058,7 @@ async def manage_event(
         rsvp_comment (Optional[str]): Optional message to include with the RSVP response (rsvp action only).
         send_updates (Optional[str]): Notification behavior: "all", "externalOnly", or "none".
             Defaults to "none" for move and "all" for other actions.
-        confirm_recurring (bool): Required as True to delete a repeating event, because that removes every instance of it, past ones included.
+        confirm_recurring (bool): Required as True to delete a repeating event's series master, because that removes every instance of it, past ones included; notifications follow send_updates. Pass an instance's own event_id to delete only that occurrence. Delete first reads the event to check this; if that read fails, nothing is deleted.
         this_and_following (bool): Update only. With event_id set to a recurring instance ID,
             applies the change to that instance and every later one by ending the original
             series before it and starting a new series there; earlier instances are kept.
