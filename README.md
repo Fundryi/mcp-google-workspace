@@ -108,15 +108,15 @@ This project is [MIT licensed](LICENSE) —
 <tr>
 <td align="center" width="25%">
 <h3>📧</h3><a href="https://workspacemcp.com/gmail?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-gmail"><b>Gmail</b></a><br>
-<sub>15 tools - search, send, draft,<br>labels, filters, attachments</sub>
+<sub>55 tools - search, send, draft,<br>labels, filters, attachments</sub>
 </td>
 <td align="center" width="25%">
 <h3>📁</h3><a href="https://workspacemcp.com/google-drive?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-drive"><b>Drive</b></a><br>
-<sub>16 tools - search, create, share,<br>import Office files</sub>
+<sub>20 tools - search, create, share,<br>import Office files</sub>
 </td>
 <td align="center" width="25%">
 <h3>📅</h3><a href="https://workspacemcp.com/google-calendar?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-calendar"><b>Calendar</b></a><br>
-<sub>7 tools - events, sharing, free/busy,<br>Out of Office, Focus Time</sub>
+<sub>11 tools - events, sharing, free/busy,<br>Out of Office, Focus Time</sub>
 </td>
 <td align="center" width="25%">
 <h3>📝</h3><a href="https://workspacemcp.com/google-docs?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-docs"><b>Docs</b></a><br>
@@ -126,7 +126,7 @@ This project is [MIT licensed](LICENSE) —
 <tr>
 <td align="center" width="25%">
 <h3>📊</h3><a href="https://workspacemcp.com/google-sheets?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-sheets"><b>Sheets</b></a><br>
-<sub>14 tools - ranges, tables,<br>formatting, conditional rules</sub>
+<sub>16 tools - ranges, tables,<br>formatting, conditional rules</sub>
 </td>
 <td align="center" width="25%">
 <h3>🖼️</h3><a href="https://workspacemcp.com/google-slides?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-slides"><b>Slides</b></a><br>
@@ -144,11 +144,11 @@ This project is [MIT licensed](LICENSE) —
 <tr>
 <td align="center" width="25%">
 <h3>👤</h3><a href="https://workspacemcp.com/google-contacts?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-contacts"><b>Contacts</b></a><br>
-<sub>8 tools - people, groups,<br>batch operations</sub>
+<sub>9 tools - people, groups,<br>batch operations</sub>
 </td>
 <td align="center" width="25%">
 <h3>💬</h3><a href="https://workspacemcp.com/google-chat?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-chat"><b>Chat</b></a><br>
-<sub>6 tools - spaces, messages,<br>search, reactions</sub>
+<sub>8 tools - spaces, messages,<br>search, reactions</sub>
 </td>
 <td align="center" width="25%">
 <h3>🔍</h3><a href="https://workspacemcp.com/google-search?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-search"><b>Custom Search</b></a><br>
@@ -156,10 +156,12 @@ This project is [MIT licensed](LICENSE) —
 </td>
 <td align="center" width="25%">
 <h3>⚡</h3><a href="https://workspacemcp.com/google-apps-script?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-google-apps-script"><b>Apps Script</b></a><br>
-<sub>15 tools - write, deploy,<br>run & debug scripts</sub>
+<sub>11 tools - write, deploy,<br>run & debug scripts</sub>
 </td>
 </tr>
 </table>
+
+Counts show this fork's complete catalog per service: auth tools excluded, the seven delegated Gmail tools included. A running server lists fewer when filters apply.
 
 Each page lists every tool with its tier, parameters, required scopes, and example prompts. The [complete reference](https://workspacemcp.com/docs?utm_source=github.com&utm_medium=referral&utm_campaign=readme&utm_content=services-docs-all) covers all twelve in one place.
 
@@ -171,7 +173,7 @@ This is an independent fork of [taylorwilsdon/google_workspace_mcp](https://gith
 
 Added tools live in `gmail/gmail_extended_tools.py` (41 tools):
 
-- Trash: `trash_gmail_message`, `untrash_gmail_message`, `trash_gmail_thread`, `untrash_gmail_thread`. There is no permanent delete and the `https://mail.google.com/` scope is never requested. That is a deliberate choice.
+- Trash: `trash_gmail_message`, `untrash_gmail_message`, `trash_gmail_thread`, `untrash_gmail_thread`. Messages and threads are never deleted for good, and the `https://mail.google.com/` scope is never requested. That is a deliberate choice.
 - Drafts: `list_gmail_drafts`, `get_gmail_draft`, `update_gmail_draft`, `delete_gmail_draft`, `send_gmail_draft`. `update_gmail_draft` edits the draft in place and reports the headers Gmail stored. Attachments and reply headers always survive; a new `body` replaces the text and HTML parts, and without one they stay as they are. An explicit subject is always kept as given, even inside a thread.
 - Threads and labels: `list_gmail_threads`, `modify_gmail_thread_labels`, `get_gmail_label`, `get_gmail_filter`.
 - Mailbox: `get_gmail_profile`, `list_gmail_accounts`, `watch_gmail_mailbox`, `stop_gmail_mailbox_watch`.
@@ -210,7 +212,7 @@ uv run --frozen pytest
 
 ### Fixes on top of upstream
 
-- Several accounts in one stdio session. Upstream binds each MCP session to the first account whose token refreshes, so a second account fails an hour in with "Session already bound to a different user" and an endless sign-in loop. The binding is skipped for stdio, where `user_google_email` picks the account on every call. Remote HTTP keeps the guard.
+- Several accounts in one stdio session. Upstream binds each MCP session to the first account whose token refreshes, so a second account fails an hour in with "Session already bound to a different user" and an endless sign-in loop. Now several legacy OAuth accounts share one stdio session: `user_google_email` selects the account on every call, and a refresh leaves an existing binding in place when a different account bound the session first, storing the newly refreshed account without rebinding.
 - No surprise browser tabs. Only the `start_google_auth` tool opens a tab. A normal tool call that finds no credentials returns the sign-in URL in its error instead. `WORKSPACE_MCP_NO_BROWSER=1` turns the tab off for `start_google_auth` too.
 - A network blip or a Google 5xx during token refresh returns an error for that one call. It no longer throws the stored token away and asks for a new sign-in. Only revoked or deleted grants do that.
 - Rate limits are retried. A 429 or a 403 `rateLimitExceeded` waits 2, 4, then 8 seconds (or Google's `Retry-After`) before the call fails. Google refuses these before doing any work, so repeating is safe for writes too.
@@ -237,10 +239,11 @@ For an agent calling the tools:
 
 - Call `list_gmail_accounts` first. It names every stored account and what it can do.
 - A failed call is a normal tool result with `isError: true` and a plain text body. Examples: `API error in search_gmail_messages: <HttpError 400 ...>`, or a list of missing or invalid arguments. URL query strings in that text read `?<query-redacted>`.
-- An unknown tool name is a JSON-RPC error `-32602` (`Unknown tool: <name>`). It usually means the tool is not loaded with the current `--tools` or tier. Behind MCP Router the call never reaches this server: the router itself answers `-32600` ("Could not determine server for tool").
+- An unknown tool name is a JSON-RPC error `-32602` (`Unknown tool: <name>`). It usually means the tool is not loaded with the current filters (`--tools`, tier, read-only, permissions, disabled tools). A tool excluded by the request's `X-MCP-Toolsets` / `X-MCP-Tools` headers returns an `Unknown tool` error result instead. Behind MCP Router the call never reaches this server: the router itself answers `-32600` ("Could not determine server for tool").
 - Every tool carries `readOnlyHint`. `true` means the tool changes nothing, in Google or on disk. Sign-in and attachment downloads say `false` because they write local files.
+- The server serves the bundled skill `managing-google-workspace` over the MCP Skills extension (`skills/list`, `skill://managing-google-workspace/SKILL.md`) on 2026-07-28 connections, so a client that supports skills needs no symlink. Older handshake clients see the same files through `resources/list`. The `evaluations/` folder stays out; it is test material, not agent guidance. If the folder is missing or invalid, the server logs the reason to stderr and starts without the skill.
 
-After a merge, start the server with `--tools gmail` and check that the tool list still has 57 entries with a service account configured, or 50 without one (14 upstream Gmail tools, `start_google_auth`, `complete_google_auth`, and 41 or 34 from this fork). The test `tests/gmail/test_gmail_extended_tools.py` checks the same count.
+After a merge, start the server in legacy OAuth with `--tools gmail` and no other filters, and check that the tool list still has 57 entries with a service account configured, or 50 without one (14 upstream Gmail tools, `start_google_auth`, `complete_google_auth`, and 41 or 34 from this fork). `tests/test_stdio_tool_listing.py` checks the 50 over a real stdio start, and `tests/gmail/test_gmail_extended_tools.py` pins the 41 fork tools and the 7 delegated ones.
 
 Upstream behavior this fork keeps (since v1.27.0):
 
@@ -249,13 +252,13 @@ Upstream behavior this fork keeps (since v1.27.0):
 | `get_doc_content` | `preserve_context=True` includes links, chips, and document segments. Keep the default for editing indices. |
 | `get_doc_as_markdown` | Preserves special characters in link destinations and code delimiters. |
 | `manage_event` | Preserves explicit timestamp instants, validates timestamps and IANA zones, and reports saved times and elapsed duration. |
-| `send_gmail_message`, `draft_gmail_message`, `forward_gmail_message` | Converts bare newlines in caller HTML before composing signatures or quoted content. |
+| `send_gmail_message` (also forwarding, with `forward_message_id`), `draft_gmail_message` | Converts bare newlines in caller HTML before composing signatures or quoted content. |
 | `list_drive_items(resource_type="shared_drives", include_organizers=True)` | Fetches organizers one request at a time on the shared Google connection. |
 | `get_script_activity(action="processes")` | With `script_id`, lists visible runs of that script, including other users' runs. |
 
-Credential-free startup and read-only discovery smoke: `uv run --frozen pytest tests/test_stdio_tool_listing.py -s`. It starts the server, sends MCP `initialize` and `tools/list`, then checks a clean exit; it never calls a Google tool.
+Credential-free startup and read-only discovery smoke: `uv run --frozen pytest tests/test_stdio_tool_listing.py -s`. It starts the server, sends MCP `initialize`, `resources/list`, `resources/read` and `tools/list`, then checks a clean exit; it never calls a Google tool.
 
-Read-only mode hides tools requiring Google write scopes. Sign-in and attachment downloads remain available because their writes affect local credentials or files, not Google account data.
+Read-only mode hides tools requiring Google write scopes. It does not itself hide sign-in and attachment downloads, because their writes affect local credentials or files, not Google account data; other filters (tier, OAuth 2.1, disabled tools) can.
 
 ## Quick Start
 

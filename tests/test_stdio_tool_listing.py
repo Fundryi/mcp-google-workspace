@@ -13,7 +13,7 @@ import pytest
 async def test_stdio_tool_listing_and_clean_exit(tmp_path, read_only):
     env = {
         key: os.environ[key]
-        for key in ("PATH", "SYSTEMROOT", "USERPROFILE")
+        for key in ("PATH", "SYSTEMROOT", "USERPROFILE", "UV_PROJECT_ENVIRONMENT")
         if key in os.environ
     }
     env.update(
@@ -67,8 +67,28 @@ async def test_stdio_tool_listing_and_clean_exit(tmp_path, read_only):
                     },
                 }
             )
+            assert initialized["protocolVersion"] == "2024-11-05"
             assert "preserve_context=True" in initialized["instructions"]
+            assert len(initialized["instructions"]) < 4000
             await request({"method": "notifications/initialized"})
+            resources = await request({"id": 3, "method": "resources/list"})
+            assert not resources.get("nextCursor")
+            skill_uris = {resource["uri"] for resource in resources["resources"]}
+            skill_md = "skill://managing-google-workspace/SKILL.md"
+            assert skill_md in skill_uris
+            assert not [uri for uri in skill_uris if "/evaluations/" in uri]
+            read = await request(
+                {"id": 4, "method": "resources/read", "params": {"uri": skill_md}}
+            )
+            assert (
+                read["contents"][0]["text"].encode()
+                == (
+                    Path(__file__).resolve().parents[1]
+                    / "skills"
+                    / "managing-google-workspace"
+                    / "SKILL.md"
+                ).read_bytes()
+            )
             listing = await request({"id": 2, "method": "tools/list", "params": {}})
             assert not listing.get("nextCursor")
             tools = {tool["name"]: tool for tool in listing["tools"]}
@@ -89,6 +109,12 @@ async def test_stdio_tool_listing_and_clean_exit(tmp_path, read_only):
                     and not tool["annotations"]["readOnlyHint"]
                 ]
                 assert not writes, writes
+                assert local_writes <= tools.keys()
+                assert not [
+                    name
+                    for name in local_writes
+                    if tools[name]["annotations"]["readOnlyHint"]
+                ]
                 assert "send_gmail_message" not in tools
                 assert "manage_event" not in tools
                 assert (

@@ -159,6 +159,7 @@ filterwarnings = [
 
 [tool.setuptools.package-data]
 core = ["tool_tiers.yaml"]
+skills = ["managing-google-workspace/*.md", "managing-google-workspace/references/*.md"]
 
 [tool.uv]
 # Security floors for transitive deps

@@ -16,6 +16,8 @@ REPORT = ROOT / "UPSTREAM-UPDATE.md"
 # Upstream files this fork edited. Additive lines only, but a conflict can still land here.
 FORK_TOUCHED = [
     ".gitignore",
+    ".python-version",
+    "Dockerfile",
     "README.md",
     "auth/credential_store.py",
     "auth/google_auth.py",
@@ -41,6 +43,7 @@ FORK_TOUCHED = [
     "gmail/gmail_tools.py",
     "gtasks/tasks_tools.py",
     "main.py",
+    "pyproject.toml",
     "skills/managing-google-workspace/SKILL.md",
     "skills/managing-google-workspace/references/apps-script.md",
     "skills/managing-google-workspace/references/calendar.md",
@@ -58,6 +61,7 @@ FORK_TOUCHED = [
     "tests/core/test_toolset_headers.py",
     "tests/gappsscript/test_apps_script_tools.py",
     "tests/gchat/test_chat_tools.py",
+    "tests/gcontacts/test_contacts_integration.py",
     "tests/gdrive/test_local_file_access.py",
     "tests/gtasks/test_tasks_tools.py",
     "tests/test_log_hygiene.py",
@@ -69,16 +73,19 @@ PROMPT = """Merge the latest upstream into this fork without losing our addition
 Context: this repo is an independent fork of taylorwilsdon/google_workspace_mcp.
 Our additions are listed in README.md ("About this fork") and, per upstream file
 with what to re-apply, in FORK-LEDGER.local.md.
-New tools live in gmail/gmail_extended_tools.py and auth/allowlist.py,
-auth/account_capabilities.py. Upstream files only carry additive lines.
+New tools live in *_extended_tools.py modules; keep the upstream imports and
+other fork edits additive. AGENTS.md holds the rules for this repo.
 
 Steps:
 1. git fetch upstream && git merge upstream/main
 2. If a file conflicts, keep upstream's structure and re-attach our lines
    (the list of touched files is below).
-3. uv sync --frozen --group test
+3. If the merge took upstream's pyproject.toml, restore our security floors
+   and the skills package-data line, re-lock with `uvx uv@0.13.10 lock`, then
+   uv sync --frozen --group test
 4. uv run --frozen ruff check . && uv run --frozen pytest
-   (on Windows 4 upstream tests about POSIX file modes and HOME always fail)
+   (on Windows, see AGENTS.md "House style" for the five known upstream
+   failures and the two huge.csv errors; everything else must pass)
 5. Check tests/gmail/test_gmail_extended_tools.py still pins the extended
    tool count and the server starts with --tools gmail.
 6. Read the upstream commits below. If one adds a Gmail feature we also
