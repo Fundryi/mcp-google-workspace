@@ -1450,7 +1450,7 @@ def get_credentials(
                                 mcp_session_id = (existing_session or {}).get(
                                     "mcp_session_id"
                                 )
-                            store.store_session(
+                            session_kwargs = dict(
                                 user_email=user_google_email,
                                 access_token=credentials.token,
                                 refresh_token=credentials.refresh_token,
@@ -1459,9 +1459,22 @@ def get_credentials(
                                 client_secret=credentials.client_secret,
                                 scopes=credentials.scopes,
                                 expiry=credentials.expiry,
-                                mcp_session_id=mcp_session_id,
-                                issuer="https://accounts.google.com",  # Add issuer for Google tokens
+                                issuer="https://accounts.google.com",
                             )
+                            try:
+                                store.store_session(
+                                    mcp_session_id=mcp_session_id, **session_kwargs
+                                )
+                            except ValueError:
+                                logger.warning(
+                                    "[get_credentials] Session %s was bound to another account during refresh; storing %s without a session binding",
+                                    mcp_session_id,
+                                    user_google_email,
+                                )
+                                skip_session_cache = True
+                                store.store_session(
+                                    mcp_session_id=None, **session_kwargs
+                                )
 
                     if (
                         session_id

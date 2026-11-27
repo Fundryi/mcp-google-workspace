@@ -228,6 +228,53 @@ def test_get_credentials_keeps_refresh_for_account_outside_bound_session(
         assert secondary_creds.token == "fresh-token"
 
 
+def test_get_credentials_keeps_refresh_when_session_is_bound_during_refresh(
+    monkeypatch, tmp_path
+):
+    oauth_store = OAuth21SessionStore(
+        oauth_state_file=str(tmp_path / "oauth_states.json")
+    )
+    file_creds = _RefreshableCredentials(
+        id_token=jwt.encode(
+            {"email": "secondary@example.com"},
+            "test-signing-key-that-is-long-enough",
+            algorithm="HS256",
+        )
+    )
+
+    class _ConcurrentBindStore(_CredentialStore):
+        def store_credential(self, user_email, credentials):
+            oauth_store.store_session(
+                user_email="primary@example.com",
+                access_token="primary-token",
+                mcp_session_id="session-1",
+            )
+            return super().store_credential(user_email, credentials)
+
+    credential_store = _ConcurrentBindStore(existing_credentials=file_creds)
+
+    monkeypatch.delenv("MCP_SINGLE_USER_MODE", raising=False)
+    monkeypatch.setattr(
+        "auth.google_auth.get_oauth21_session_store", lambda: oauth_store
+    )
+    monkeypatch.setattr(
+        "auth.google_auth.get_credential_store", lambda: credential_store
+    )
+    monkeypatch.setattr("auth.google_auth.is_stateless_mode", lambda: False)
+
+    result = get_credentials(
+        user_google_email="secondary@example.com",
+        required_scopes=["scope.a"],
+        session_id="session-1",
+    )
+
+    assert result is file_creds
+    assert result.token == "fresh-token"
+    assert credential_store.store_calls == [("secondary@example.com", "fresh-token")]
+    assert oauth_store.get_user_by_mcp_session("session-1") == "primary@example.com"
+    assert oauth_store.get_credentials("secondary@example.com").token == "fresh-token"
+
+
 def test_get_credentials_single_user_returns_none_for_missing_requested_user(
     monkeypatch,
 ):
