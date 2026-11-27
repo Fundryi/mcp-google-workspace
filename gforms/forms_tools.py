@@ -169,6 +169,9 @@ async def create_form(
     )
 
     confirmation_message = f"Successfully created form '{created_form.get('info', {}).get('title', title)}' for {user_google_email}. Form ID: {form_id}. Edit URL: {edit_url}. Responder URL: {responder_url}"
+    publish_state = created_form.get("publishSettings", {}).get("publishState", {})
+    if not publish_state.get("isPublished"):
+        confirmation_message += ". The form is not published, so it takes no responses yet; publish it with set_publish_settings"
     logger.info(f"Form created successfully for {user_google_email}. ID: {form_id}")
 
     if description:

@@ -129,6 +129,26 @@ and HTTP. That takes FastMCP 4, built on MCP SDK 2. The mcp 1.x line stops at
   every stdout line valid JSON. The pinned mode skips `server/discover`, so it
   shows no server instructions; legacy and auto do.
 
+## Google API changelogs
+
+Check these for deprecations and new fields before an update check or a new
+tool:
+
+- Gmail: https://developers.google.com/workspace/gmail/release-notes
+- Drive: https://developers.google.com/workspace/drive/release-notes
+- Calendar: https://developers.google.com/workspace/calendar/release-notes
+- Chat: https://developers.google.com/workspace/chat/release-notes
+- People: https://developers.google.com/people/release-notes
+- Tasks: https://developers.google.com/workspace/tasks/release-notes
+- Docs: https://developers.google.com/workspace/docs/release-notes
+- Sheets: https://developers.google.com/workspace/sheets/release-notes
+- Slides: https://developers.google.com/workspace/slides/release-notes
+- Forms: https://developers.google.com/workspace/forms/release-notes
+- Apps Script: https://developers.google.com/apps-script/release-notes
+- Custom Search (ends 2027-01-01): https://developers.google.com/custom-search/v1/overview
+- Agent access terms and quota tiers: https://workspace.google.com/terms/ai-tools
+  and https://developers.google.com/workspace/guides/quota-pricing
+
 ## No GitHub workflows
 
 This fork runs no CI. `.github/workflows/` was emptied on purpose: upstream's
